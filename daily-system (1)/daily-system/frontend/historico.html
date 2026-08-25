@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Histórico — DailyHub</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{font-family:'Inter',sans-serif;}</style>
+</head>
+<body class="min-h-screen bg-slate-50">
+<div id="app-nav"></div>
+
+<main class="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+  <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight mb-1">Histórico de Dailys</h1>
+  <p class="text-slate-500 text-sm mb-6">Consulte reuniões anteriores, participantes e impedimentos registrados.</p>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-1">
+      <div id="daily-list" class="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-[70vh] overflow-y-auto"></div>
+    </div>
+    <div class="lg:col-span-2">
+      <div id="daily-detail" class="bg-white border border-slate-200 rounded-xl p-6 min-h-[300px]">
+        <p class="text-slate-400 text-sm text-center py-16">Selecione uma Daily na lista ao lado.</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="/js/api.js"></script>
+<script src="/js/nav.js"></script>
+<script>
+  const user = requireAuth(['analista', 'gestor', 'administrador']);
+  if (user) { renderNav('historico'); loadList(); }
+
+  const STATUS_LABEL = {
+    pendente: 'Pendente', em_analise: 'Em análise',
+    aguardando_colaborador: 'Aguardando colaborador', resolvido: 'Resolvido',
+  };
+
+  async function loadList() {
+    const { dailies } = await Api.get('/api/dailies');
+    document.getElementById('daily-list').innerHTML = dailies.map(d => `
+      <button onclick="loadDetail(${d.id})" class="w-full text-left px-4 py-3 hover:bg-slate-50 transition flex items-center justify-between">
+        <div>
+          <div class="font-medium text-slate-800 text-sm">${fmtDate(d.date)}</div>
+          <div class="text-xs text-slate-400">${d.total_respostas} respostas · ${d.total_impedimentos} impedimento(s)</div>
+        </div>
+        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${d.status === 'aberta' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${d.status === 'aberta' ? 'Aberta' : 'Encerrada'}</span>
+      </button>
+    `).join('') || '<p class="text-slate-400 text-sm p-4">Nenhuma daily registrada ainda.</p>';
+
+    if (dailies.length) loadDetail(dailies[0].id);
+  }
+
+  async function loadDetail(id) {
+    const { daily, responses } = await Api.get(`/api/dailies/${id}`);
+    const semImp = responses.filter(r => r.status === 'sem_impedimento');
+    const comImp = responses.filter(r => r.status === 'com_impedimento');
+
+    document.getElementById('daily-detail').innerHTML = `
+      <div class="mb-5">
+        <div class="text-sm text-indigo-600 font-medium">DAILY — ${fmtDate(daily.date)}</div>
+        <div class="text-xs text-slate-400 mt-0.5">${daily.start_time} às ${daily.end_time} · ${responses.length} participante(s)</div>
+      </div>
+
+      <div class="mb-6">
+        <div class="text-sm font-semibold text-slate-700 mb-2">🟢 Sem impedimento (${semImp.length})</div>
+        <div class="flex flex-wrap gap-2">
+          ${semImp.map(r => `<span class="text-xs bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full">${r.user_name}</span>`).join('') || '<span class="text-xs text-slate-400">Ninguém</span>'}
+        </div>
+      </div>
+
+      <div>
+        <div class="text-sm font-semibold text-slate-700 mb-3">🔴 Com impedimento (${comImp.length})</div>
+        <div class="space-y-3">
+          ${comImp.map(r => `
+            <div class="border border-slate-200 rounded-xl p-4">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-medium text-slate-800 text-sm">${r.user_name}</span>
+                <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${STATUS_LABEL[r.impediment?.status] || '-'}</span>
+              </div>
+              <div class="text-sm text-slate-700">${r.impediment?.summary || ''}</div>
+              ${r.impediment?.description ? `<div class="text-xs text-slate-500 mt-1">${r.impediment.description}</div>` : ''}
+              ${r.impediment?.mantis_link ? `<a href="${r.impediment.mantis_link}" target="_blank" class="text-xs text-indigo-600 hover:underline">🔗 Ver chamado Mantis</a>` : ''}
+              ${r.impediment?.guidance ? `<div class="mt-2 text-xs bg-slate-50 rounded-lg p-2 text-slate-600"><strong>Orientação:</strong> ${r.impediment.guidance}</div>` : ''}
+              ${r.impediment?.resolved_at ? `<div class="text-xs text-emerald-600 mt-1">Resolvido em ${fmtDateTime(r.impediment.resolved_at)}</div>` : ''}
+            </div>
+          `).join('') || '<p class="text-xs text-slate-400">Nenhum impedimento nesta Daily.</p>'}
+        </div>
+      </div>
+    `;
+  }
+</script>
+</body>
+</html>

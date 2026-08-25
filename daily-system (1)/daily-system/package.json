@@ -1,0 +1,14 @@
+{
+  "name": "daily-system",
+  "version": "1.0.0",
+  "description": "Sistema web para organizar e acompanhar as Dailys da equipe",
+  "main": "backend/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node backend/server.js"
+  },
+  "dependencies": {},
+  "license": "UNLICENSED"
+}

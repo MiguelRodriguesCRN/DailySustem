@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Minha Daily — DailyHub</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{font-family:'Inter',sans-serif;}</style>
+</head>
+<body class="min-h-screen bg-slate-50">
+<div id="app-nav"></div>
+
+<main class="max-w-2xl mx-auto px-4 sm:px-6 py-10">
+
+  <div id="loading" class="text-center text-slate-400 py-20">Carregando...</div>
+
+  <div id="content" class="hidden">
+    <div class="mb-8">
+      <p id="daily-date" class="text-sm font-medium text-indigo-600 mb-1"></p>
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">Qual é a sua situação hoje?</h1>
+      <p class="text-slate-500 text-sm mt-1">Horário da Daily: 10:30 às 11:30</p>
+      <p id="daily-closed-notice" class="hidden mt-3 text-sm bg-amber-50 text-amber-700 border border-amber-200 rounded-lg px-3 py-2">Esta Daily foi encerrada. Sua resposta ficou registrada no histórico.</p>
+    </div>
+
+    <!-- Escolha inicial -->
+    <div id="choice-buttons" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+      <button data-status="sem_impedimento" class="choice-btn group text-left p-6 rounded-2xl border-2 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 transition">
+        <div class="text-3xl mb-2">🟢</div>
+        <div class="font-semibold text-slate-900">Sem impedimentos</div>
+        <div class="text-sm text-slate-500 mt-1">Está tudo certo com suas atividades hoje</div>
+      </button>
+      <button data-status="com_impedimento" class="choice-btn group text-left p-6 rounded-2xl border-2 border-slate-200 hover:border-red-400 hover:bg-red-50 transition">
+        <div class="text-3xl mb-2">🔴</div>
+        <div class="font-semibold text-slate-900">Estou com impedimento</div>
+        <div class="text-sm text-slate-500 mt-1">Preciso relatar um problema</div>
+      </button>
+    </div>
+
+    <!-- Confirmação simples (sem impedimento) -->
+    <div id="confirm-panel" class="hidden bg-white border border-slate-200 rounded-2xl p-6 text-center">
+      <div class="text-4xl mb-2">✅</div>
+      <div class="font-semibold text-slate-900">Registrado! Você está sem impedimentos hoje.</div>
+      <div id="confirm-time" class="text-sm text-slate-400 mt-1"></div>
+      <button id="edit-response-btn" class="mt-4 text-sm text-indigo-600 font-medium hover:underline">Alterar resposta</button>
+    </div>
+
+    <!-- Formulário de impedimento -->
+    <form id="impediment-form" class="hidden bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+      <div class="flex items-center gap-2 text-red-600 font-semibold mb-2">
+        <span class="text-xl">🔴</span> Detalhes do impedimento
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Link do chamado no Mantis</label>
+        <input id="mantis_link" type="url" placeholder="https://mantis.empresa.com/view.php?id=..."
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition" />
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Resumo do impedimento *</label>
+        <input id="summary" required maxlength="200" placeholder="Ex: Erro ao gerar relatório em PDF"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition" />
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Descrição complementar</label>
+        <textarea id="description" rows="4" placeholder="Explique o problema com mais detalhes, se necessário"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition resize-none"></textarea>
+      </div>
+
+      <label class="flex items-center gap-2 cursor-pointer select-none">
+        <input id="needs_help" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+        <span class="text-sm text-slate-700">Necessito de auxílio de um analista</span>
+      </label>
+
+      <p id="form-error" class="text-sm text-red-600 hidden"></p>
+
+      <div class="flex gap-3 pt-2">
+        <button type="button" id="cancel-btn" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 transition">Voltar</button>
+        <button type="submit" class="flex-1 bg-red-600 text-white font-semibold py-2.5 rounded-xl hover:bg-red-700 transition">Registrar impedimento</button>
+      </div>
+    </form>
+  </div>
+</main>
+
+<script src="/js/api.js"></script>
+<script src="/js/nav.js"></script>
+<script>
+  const user = requireAuth();
+  if (user) {
+    renderNav('colaborador');
+    init();
+  }
+
+  let dailyOpen = true;
+
+  async function init() {
+    try {
+      const { daily, response } = await Api.get('/api/dailies/today/my-response');
+      dailyOpen = daily.status === 'aberta';
+      document.getElementById('daily-date').textContent = `DAILY — ${fmtDate(daily.date)}`;
+      document.getElementById('loading').classList.add('hidden');
+      document.getElementById('content').classList.remove('hidden');
+      if (!dailyOpen) document.getElementById('daily-closed-notice').classList.remove('hidden');
+      renderState(response);
+    } catch (e) {
+      document.getElementById('loading').textContent = 'Erro ao carregar: ' + e.message;
+    }
+  }
+
+  function renderState(response) {
+    const choiceButtons = document.getElementById('choice-buttons');
+    const confirmPanel = document.getElementById('confirm-panel');
+    const form = document.getElementById('impediment-form');
+    choiceButtons.classList.add('hidden');
+    confirmPanel.classList.add('hidden');
+    form.classList.add('hidden');
+
+    if (!response) {
+      choiceButtons.classList.remove('hidden');
+      return;
+    }
+    if (response.status === 'sem_impedimento') {
+      confirmPanel.classList.remove('hidden');
+      document.getElementById('confirm-time').textContent = 'Registrado em ' + fmtDateTime(response.responded_at);
+      return;
+    }
+    // com_impedimento -> mostra formulário preenchido
+    form.classList.remove('hidden');
+    const imp = response.impediment || {};
+    document.getElementById('mantis_link').value = imp.mantis_link || '';
+    document.getElementById('summary').value = imp.summary || '';
+    document.getElementById('description').value = imp.description || '';
+    document.getElementById('needs_help').checked = !!imp.needs_help;
+  }
+
+  document.querySelectorAll('.choice-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!dailyOpen) return;
+      const status = btn.dataset.status;
+      if (status === 'sem_impedimento') {
+        await submitResponse({ status });
+      } else {
+        document.getElementById('choice-buttons').classList.add('hidden');
+        document.getElementById('impediment-form').classList.remove('hidden');
+      }
+    });
+  });
+
+  document.getElementById('edit-response-btn').addEventListener('click', () => {
+    if (!dailyOpen) return;
+    document.getElementById('confirm-panel').classList.add('hidden');
+    document.getElementById('choice-buttons').classList.remove('hidden');
+  });
+
+  document.getElementById('cancel-btn').addEventListener('click', () => {
+    document.getElementById('impediment-form').classList.add('hidden');
+    document.getElementById('choice-buttons').classList.remove('hidden');
+  });
+
+  document.getElementById('impediment-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errorEl = document.getElementById('form-error');
+    errorEl.classList.add('hidden');
+    try {
+      await submitResponse({
+        status: 'com_impedimento',
+        mantis_link: document.getElementById('mantis_link').value.trim() || null,
+        summary: document.getElementById('summary').value.trim(),
+        description: document.getElementById('description').value.trim() || null,
+        needs_help: document.getElementById('needs_help').checked,
+      });
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.classList.remove('hidden');
+    }
+  });
+
+  async function submitResponse(payload) {
+    const { response } = await Api.post('/api/dailies/today/my-response', payload);
+    renderState(response);
+  }
+</script>
+</body>
+</html>

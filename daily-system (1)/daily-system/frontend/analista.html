@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Painel do Analista — DailyHub</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>body{font-family:'Inter',sans-serif;}</style>
+</head>
+<body class="min-h-screen bg-slate-50">
+<div id="app-nav"></div>
+
+<main class="max-w-6xl mx-auto px-4 sm:px-6 py-8">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+    <div>
+      <p id="daily-date" class="text-sm font-medium text-indigo-600 mb-0.5"></p>
+      <h1 class="text-2xl font-extrabold text-slate-900 tracking-tight">Painel da Daily</h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <div id="daily-status-badge" class="text-xs font-semibold px-3 py-1.5 rounded-full"></div>
+      <button id="close-daily-btn" class="text-sm px-3 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 transition">Encerrar Daily</button>
+      <button onclick="location.reload()" class="text-sm px-3 py-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 transition">Atualizar</button>
+    </div>
+  </div>
+
+  <div id="summary-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8"></div>
+
+  <div id="loading" class="text-center text-slate-400 py-16">Carregando...</div>
+  <div id="participants" class="space-y-3"></div>
+</main>
+
+<!-- Modal de tratamento de impedimento -->
+<div id="modal" class="hidden fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+  <div class="bg-white rounded-2xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto">
+    <div class="flex items-start justify-between mb-4">
+      <h2 class="text-lg font-bold text-slate-900">Tratar impedimento</h2>
+      <button id="modal-close" class="text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+    <div id="modal-body" class="space-y-4 text-sm"></div>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/nav.js"></script>
+<script>
+  const user = requireAuth(['analista', 'administrador']);
+  if (user) { renderNav('analista'); load(); }
+
+  let currentDaily = null;
+  let currentImpedimentId = null;
+
+  const STATUS_LABEL = {
+    pendente: 'Pendente', em_analise: 'Em análise',
+    aguardando_colaborador: 'Aguardando colaborador', resolvido: 'Resolvido',
+  };
+  const STATUS_COLOR = {
+    pendente: 'bg-red-100 text-red-700', em_analise: 'bg-amber-100 text-amber-700',
+    aguardando_colaborador: 'bg-sky-100 text-sky-700', resolvido: 'bg-emerald-100 text-emerald-700',
+  };
+
+  async function load() {
+    try {
+      const { daily, participants } = await Api.get('/api/dailies/today/panel');
+      currentDaily = daily;
+      document.getElementById('daily-date').textContent = `DAILY — ${fmtDate(daily.date)}`;
+      const badge = document.getElementById('daily-status-badge');
+      badge.textContent = daily.status === 'aberta' ? 'Aberta' : 'Encerrada';
+      badge.className = 'text-xs font-semibold px-3 py-1.5 rounded-full ' + (daily.status === 'aberta' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600');
+      document.getElementById('close-daily-btn').classList.toggle('hidden', daily.status !== 'aberta');
+
+      renderSummary(participants);
+      renderParticipants(participants);
+      document.getElementById('loading').classList.add('hidden');
+    } catch (e) {
+      document.getElementById('loading').textContent = 'Erro: ' + e.message;
+    }
+  }
+
+  function renderSummary(participants) {
+    const total = participants.length;
+    const semImpedimento = participants.filter(p => p.status === 'sem_impedimento').length;
+    const comImpedimento = participants.filter(p => p.status === 'com_impedimento').length;
+    const naoRespondeu = participants.filter(p => p.status === 'nao_respondeu').length;
+
+    const cards = [
+      { label: 'Participantes', value: total, color: 'text-slate-900' },
+      { label: 'Sem impedimento', value: semImpedimento, color: 'text-emerald-600' },
+      { label: 'Com impedimento', value: comImpedimento, color: 'text-red-600' },
+      { label: 'Não respondeu', value: naoRespondeu, color: 'text-slate-400' },
+    ];
+    document.getElementById('summary-cards').innerHTML = cards.map(c => `
+      <div class="bg-white border border-slate-200 rounded-xl p-4">
+        <div class="text-2xl font-extrabold ${c.color}">${c.value}</div>
+        <div class="text-xs text-slate-500 mt-0.5">${c.label}</div>
+      </div>
+    `).join('');
+  }
+
+  function renderParticipants(participants) {
+    const order = { com_impedimento: 0, nao_respondeu: 1, sem_impedimento: 2 };
+    const sorted = [...participants].sort((a, b) => order[a.status] - order[b.status]);
+
+    document.getElementById('participants').innerHTML = sorted.map(p => {
+      const icon = p.status === 'sem_impedimento' ? '🟢' : p.status === 'com_impedimento' ? '🔴' : '⚪';
+      const imp = p.response && p.response.impediment;
+      return `
+        <div class="bg-white border border-slate-200 rounded-xl p-4 ${p.status === 'com_impedimento' ? 'border-l-4 border-l-red-400' : ''}">
+          <div class="flex items-start justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-3">
+              <span class="text-xl">${icon}</span>
+              <div>
+                <div class="font-semibold text-slate-900">${p.user.name}</div>
+                <div class="text-xs text-slate-400">${p.user.email}</div>
+              </div>
+            </div>
+            <div class="text-xs text-slate-400 text-right">
+              ${p.response ? fmtDateTime(p.response.responded_at) : 'Aguardando resposta'}
+            </div>
+          </div>
+
+          ${imp ? `
+            <div class="mt-3 pl-9 space-y-2">
+              <div class="font-medium text-slate-800 text-sm">${escapeHtml(imp.summary)}</div>
+              ${imp.description ? `<div class="text-sm text-slate-500">${escapeHtml(imp.description)}</div>` : ''}
+              <div class="flex flex-wrap gap-2 items-center text-xs">
+                ${imp.mantis_link ? `<a href="${imp.mantis_link}" target="_blank" class="text-indigo-600 hover:underline font-medium">🔗 Chamado Mantis</a>` : ''}
+                ${imp.needs_help ? `<span class="bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-medium">Precisa de auxílio</span>` : ''}
+                <span class="px-2 py-0.5 rounded-full font-medium ${STATUS_COLOR[imp.status]}">${STATUS_LABEL[imp.status]}</span>
+              </div>
+              <button onclick="openModal(${imp.id})" class="text-sm text-indigo-600 font-medium hover:underline">Tratar impedimento →</button>
+            </div>
+          ` : ''}
+        </div>
+      `;
+    }).join('') || '<p class="text-slate-400 text-sm text-center py-8">Nenhum participante cadastrado.</p>';
+  }
+
+  function escapeHtml(s) {
+    const div = document.createElement('div');
+    div.textContent = s || '';
+    return div.innerHTML;
+  }
+
+  async function openModal(impedimentId) {
+    currentImpedimentId = impedimentId;
+    const { history } = await Api.get(`/api/impediments/${impedimentId}/history`);
+    document.getElementById('modal-body').innerHTML = `
+      <div>
+        <label class="block font-medium text-slate-700 mb-1">Status</label>
+        <select id="m-status" class="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-indigo-500">
+          ${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="block font-medium text-slate-700 mb-1">Observações (uso interno)</label>
+        <textarea id="m-notes" rows="2" class="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-indigo-500 resize-none"></textarea>
+      </div>
+      <div>
+        <label class="block font-medium text-slate-700 mb-1">Orientação fornecida ao colaborador</label>
+        <textarea id="m-guidance" rows="3" class="w-full px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-indigo-500 resize-none"></textarea>
+      </div>
+      <button id="m-save" class="w-full bg-indigo-600 text-white font-semibold py-2.5 rounded-xl hover:bg-indigo-700 transition">Salvar</button>
+      <p id="m-error" class="text-red-600 hidden"></p>
+
+      <div class="pt-3 border-t border-slate-100">
+        <div class="font-medium text-slate-700 mb-2">Histórico de auxílio</div>
+        <div class="space-y-2 max-h-48 overflow-y-auto">
+          ${history.length ? history.map(h => `
+            <div class="bg-slate-50 rounded-lg p-2.5 text-xs">
+              <div class="flex justify-between text-slate-400 mb-1">
+                <span class="font-medium text-slate-600">${h.analyst_name}</span>
+                <span>${fmtDateTime(h.created_at)}</span>
+              </div>
+              <div class="text-slate-500">Status: <strong>${STATUS_LABEL[h.status_after]}</strong></div>
+              ${h.guidance ? `<div class="text-slate-600 mt-1">${escapeHtml(h.guidance)}</div>` : ''}
+            </div>
+          `).join('') : '<p class="text-slate-400 text-xs">Nenhum registro ainda.</p>'}
+        </div>
+      </div>
+    `;
+    document.getElementById('m-save').addEventListener('click', saveImpediment);
+    document.getElementById('modal').classList.remove('hidden');
+  }
+
+  async function saveImpediment() {
+    const errorEl = document.getElementById('m-error');
+    errorEl.classList.add('hidden');
+    try {
+      await Api.put(`/api/impediments/${currentImpedimentId}`, {
+        status: document.getElementById('m-status').value,
+        notes: document.getElementById('m-notes').value.trim() || null,
+        guidance: document.getElementById('m-guidance').value.trim() || null,
+      });
+      document.getElementById('modal').classList.add('hidden');
+      load();
+    } catch (e) {
+      errorEl.textContent = e.message;
+      errorEl.classList.remove('hidden');
+    }
+  }
+
+  document.getElementById('modal-close').addEventListener('click', () => document.getElementById('modal').classList.add('hidden'));
+  document.getElementById('close-daily-btn').addEventListener('click', async () => {
+    if (!currentDaily) return;
+    if (!confirm('Encerrar esta Daily? Colaboradores não poderão mais editar respostas.')) return;
+    await Api.put(`/api/dailies/${currentDaily.id}/close`);
+    load();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: dailyhub
+    runtime: node
+    plan: starter          # o plano "Free" NÃO suporta disco persistente — o banco seria apagado a cada deploy/reinício
+    region: oregon         # troque para a região mais próxima de vocês, se preferir
+    buildCommand: "npm install"
+    startCommand: "npm start"
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.9.0
+      - key: DATA_DIR
+        value: /var/data
+      - key: APP_SECRET
+        generateValue: true   # o Render gera um segredo forte automaticamente
+    disk:
+      name: dailyhub-data
+      mountPath: /var/data
+      sizeGB: 1
